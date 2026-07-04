@@ -72,6 +72,7 @@ INCLUDE_DIRS := \
 	-I$(uSERVICE_PACKAGE_PATH)/Include/uService \
 	-IConfigurations \
 	-IInclude/AIGenerated \
+	-ILibs \
 	$(uSERVICE_INCLUDE_DIRS)
 
 CFLAGS := \

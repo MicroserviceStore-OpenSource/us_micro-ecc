@@ -3,29 +3,41 @@
 #define LOG_INFO_ENABLED    1
 #include "uService.h"
 
-#ifdef US_AI_GENERATED
-    #include "us_public_headers.inc"
-#else /* US_AI_GENERATED */
-    #include "us-Template.h"
-#endif /* US_AI_GENERATED */
+#include "us-uECC.h"
 
 #include "us_Internal.h"
+
+#include <string.h>
 
 #ifndef CFG_US_MAX_NUM_OF_SESSION
 #define CFG_US_MAX_NUM_OF_SESSION   1       /* Let us allow one session at a time */
 #endif
 
-#ifdef US_AI_GENERATED
-    #include "operation_func.inc"
-#else /* US_AI_GENERATED */
-/* Test Sum function for the template */
-int sum(int a, int b) { return a + b; }
-
-#endif /* US_AI_GENERATED */
+#define US_UECC_INVALID_SENDER      0xFF
 
 PRIVATE void startService(void);
 PRIVATE void processRequest(uint8_t senderID, usRequestPackage* request);
 PRIVATE void sendError(uint8_t receiverID, uint16_t operation, uint8_t status);
+
+/* Single-session ownership tracking */
+PRIVATE bool     sessionActive = false;
+PRIVATE uint8_t  sessionOwner  = US_UECC_INVALID_SENDER;
+
+/* Adapter for micro-ecc RNG callback interface. */
+PRIVATE int usRng(uint8_t* dest, unsigned size)
+{
+    SysStatus retVal = rng_get((uint32_t)size, dest);
+    if (retVal == SysStatus_InvalidAccess)
+    {
+        LOG_PRINTF(" > RNG access denied. Ensure the uService has the proper credentials to access the RNG.");
+    }
+    else if (retVal != SysStatus_Success)
+    {
+        LOG_PRINTF(" > RNG failed. Error : %d", retVal);
+    }
+
+    return (retVal == SysStatus_Success) ? 1 : 0;
+}
 
 int main()
 {
@@ -40,6 +52,7 @@ int main()
     }
     else
     {
+        uECC_set_rng(usRng);
         startService();
     }
 
@@ -51,8 +64,7 @@ PRIVATE void startService(void)
 {
     usRequestPackage request;
 
-    uint32_t sequenceNo;
-    (void)sequenceNo;
+    uint32_t sequenceNo; (void)sequenceNo;
     usStatus responseStatus;
     uint8_t senderID = 0xFF;
 
@@ -78,20 +90,6 @@ PRIVATE void startService(void)
                 receivedLen, USERVICE_PACKAGE_HEADER_SIZE);
         }
 
-#if 0
-        if (responseStatus == usStatus_Success && 
-            receivedLen > <PACKAGE_MAX_SIZE>)
-        {
-            responseStatus = usStatus_InvalidParam_SizeExceedAllowed;
-
-            LOG_PRINTF(" > Received Length (%d) exceed than allowed length(%d)",
-                receivedLen, <PACKAGE_MAX_SIZE>);
-
-            /* Let us just get the header, as not need for the payload */
-            receivedLen = USERVICE_PACKAGE_HEADER_SIZE;
-        }
-#endif
-
         /* Get the message */
         (void)Sys_ReceiveMessage(&senderID, (uint8_t*)&request, receivedLen, &sequenceNo);
 
@@ -112,32 +110,148 @@ PRIVATE void processRequest(uint8_t senderID, usRequestPackage* request)
     SysStatus retVal = SysStatus_Success;
     usResponsePackage response;
     uint32_t sequenceNo;
+    (void)retVal;
 
+    memset(&response, 0, sizeof(response));
     response.header = request->header;
 
+    /*
+     * Session ownership control (single session at a time).
+     * InitCtx acquires; DeInitCtx releases; every other operation requires the
+     * caller to be the current session owner.
+     */
     switch (request->header.operation)
     {
-        /*
-         * Request Parser of Each Operation defined in usOperations
-         *  - AI Generated ("us_operation_parser.inc" below)
-         *  - or, Manually Add Cases for each operation below
-         */
-#ifdef US_AI_GENERATED
-        #include "us_operation_parser.inc"
-#else /* US_AI_GENERATED */
-        case usOp_Sum:
-            response.payload.sum.result = sum(request->payload.sum.a, request->payload.sum.b);
+        case usOp_InitCtx:
+            if (sessionActive && sessionOwner != senderID)
+            {
+                sendError(senderID, request->header.operation, usStatus_NoSessionSlotAvailable);
+                return;
+            }
+            sessionActive = true;
+            sessionOwner = senderID;
             response.header.status = usStatus_Success;
-            response.header.length = sizeof(response.payload.sum);
-            retVal = Sys_SendMessage(senderID, (uint8_t*)&response, sizeof(usResponsePackage), &sequenceNo);
+            response.header.length = sizeof(usResponsePackage);
+            (void)Sys_SendMessage(senderID, (uint8_t*)&response, sizeof(usResponsePackage), &sequenceNo);
             break;
-#endif /* US_AI_GENERATED */
+
+        case usOp_DeInitCtx:
+            if (!sessionActive || sessionOwner != senderID)
+            {
+                sendError(senderID, request->header.operation, usStatus_InvalidSession);
+                return;
+            }
+            sessionActive = false;
+            sessionOwner = US_UECC_INVALID_SENDER;
+            response.header.status = usStatus_Success;
+            response.header.length = sizeof(usResponsePackage);
+            (void)Sys_SendMessage(senderID, (uint8_t*)&response, sizeof(usResponsePackage), &sequenceNo);
+            break;
+
+        case usOp_make_key:
+        {
+            int result;
+            if (!sessionActive || sessionOwner != senderID)
+            {
+                sendError(senderID, request->header.operation, usStatus_InvalidSession);
+                return;
+            }
+            result = uECC_make_key(response.payload.make_key.publicKey,
+                                   response.payload.make_key.privateKey,
+                                   uECC_secp256r1());
+            if (result == 0)
+            {
+                LOG_ERROR("uECC_make_key failed");
+                sendError(senderID, request->header.operation, usStatus_InvalidOperation);
+                return;
+            }
+            response.payload.make_key.result = result;
+            response.header.status = usStatus_Success;
+            response.header.length = sizeof(usResponsePackage);
+            (void)Sys_SendMessage(senderID, (uint8_t*)&response, sizeof(usResponsePackage), &sequenceNo);
+            break;
+        }
+
+        case usOp_shared_secret:
+        {
+            int result;
+            if (!sessionActive || sessionOwner != senderID)
+            {
+                sendError(senderID, request->header.operation, usStatus_InvalidSession);
+                return;
+            }
+            result = uECC_shared_secret(request->payload.shared_secret.publicKey,
+                                        request->payload.shared_secret.privateKey,
+                                        response.payload.shared_secret.secret,
+                                        uECC_secp256r1());
+            if (result == 0)
+            {
+                LOG_ERROR("uECC_shared_secret failed");
+                sendError(senderID, request->header.operation, usStatus_InvalidOperation);
+                return;
+            }
+            response.payload.shared_secret.result = result;
+            response.header.status = usStatus_Success;
+            response.header.length = sizeof(usResponsePackage);
+            (void)Sys_SendMessage(senderID, (uint8_t*)&response, sizeof(usResponsePackage), &sequenceNo);
+            break;
+        }
+
+        case usOp_sign:
+        {
+            int result;
+            if (!sessionActive || sessionOwner != senderID)
+            {
+                sendError(senderID, request->header.operation, usStatus_InvalidSession);
+                return;
+            }
+            result = uECC_sign(request->payload.sign.privateKey,
+                               request->payload.sign.messageHash,
+                               US_UECC_HASH_SIZE,
+                               response.payload.sign.signature,
+                               uECC_secp256r1());
+            if (result == 0)
+            {
+                LOG_ERROR("uECC_sign failed");
+                sendError(senderID, request->header.operation, usStatus_InvalidOperation);
+                return;
+            }
+            response.payload.sign.result = result;
+            response.header.status = usStatus_Success;
+            response.header.length = sizeof(usResponsePackage);
+            (void)Sys_SendMessage(senderID, (uint8_t*)&response, sizeof(usResponsePackage), &sequenceNo);
+            break;
+        }
+
+        case usOp_verify:
+        {
+            int result;
+            if (!sessionActive || sessionOwner != senderID)
+            {
+                sendError(senderID, request->header.operation, usStatus_InvalidSession);
+                return;
+            }
+            result = uECC_verify(request->payload.verify.publicKey,
+                                 request->payload.verify.messageHash,
+                                 US_UECC_HASH_SIZE,
+                                 request->payload.verify.signature,
+                                 uECC_secp256r1());
+            response.payload.verify.result = result;
+            response.header.status = usStatus_Success;
+            response.header.length = sizeof(usResponsePackage);
+            (void)Sys_SendMessage(senderID, (uint8_t*)&response, sizeof(usResponsePackage), &sequenceNo);
+            break;
+        }
 
         /* Unrecognised operation */
         default:
             sendError(senderID, response.header.operation, usStatus_InvalidOperation);
             break;
     }
+
+    /* Clear the stack (request/response local buffers) before returning to caller */
+    memset(&response, 0, sizeof(response));
+    memset(request, 0, sizeof(usRequestPackage));
 }
 
 PRIVATE void sendError(uint8_t receiverID, uint16_t operation, uint8_t status)

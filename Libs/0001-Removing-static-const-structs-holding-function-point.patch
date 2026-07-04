@@ -1,0 +1,305 @@
+From 6f3688d98b05d32c5eceb8168e12a88e434bcfe0 Mon Sep 17 00:00:00 2001
+From: DEV | Microservice Store <dev@microservicestore.com>
+Date: Wed, 15 Jul 2026 17:25:02 +0100
+Subject: [PATCH] Removing static const structs holding function pointers to
+ make it PIE-Friendly
+
+---
+ curve-specific.inc |  50 ++----------------
+ uECC.c             | 129 ++++++++++++++++++++++++++++++++++-----------
+ 2 files changed, 103 insertions(+), 76 deletions(-)
+
+diff --git a/curve-specific.inc b/curve-specific.inc
+index 0453b21..4037ad2 100644
+--- a/curve-specific.inc
++++ b/curve-specific.inc
+@@ -155,15 +155,7 @@ static const struct uECC_Curve_t curve_secp160r1 = {
+         BYTES_TO_WORDS_4(55, 28, A6, 23) },
+     { BYTES_TO_WORDS_8(45, FA, 65, C5, AD, D4, D4, 81),
+         BYTES_TO_WORDS_8(9F, F8, AC, 65, 8B, 7A, BD, 54),
+-        BYTES_TO_WORDS_4(FC, BE, 97, 1C) },
+-    &double_jacobian_default,
+-#if uECC_SUPPORT_COMPRESSED_POINT
+-    &mod_sqrt_default,
+-#endif
+-    &x_side_default,
+-#if (uECC_OPTIMIZATION_LEVEL > 0)
+-    &vli_mmod_fast_secp160r1
+-#endif
++        BYTES_TO_WORDS_4(FC, BE, 97, 1C) }
+ };
+ 
+ uECC_Curve uECC_secp160r1(void) { return &curve_secp160r1; }
+@@ -300,15 +292,7 @@ static const struct uECC_Curve_t curve_secp192r1 = {
+         BYTES_TO_WORDS_8(78, DA, C8, FF, 95, 2B, 19, 07) },
+     { BYTES_TO_WORDS_8(B1, B9, 46, C1, EC, DE, B8, FE),
+         BYTES_TO_WORDS_8(49, 30, 24, 72, AB, E9, A7, 0F),
+-        BYTES_TO_WORDS_8(E7, 80, 9C, E5, 19, 05, 21, 64) },
+-    &double_jacobian_default,
+-#if uECC_SUPPORT_COMPRESSED_POINT
+-    &mod_sqrt_default,
+-#endif
+-    &x_side_default,
+-#if (uECC_OPTIMIZATION_LEVEL > 0)
+-    &vli_mmod_fast_secp192r1
+-#endif
++        BYTES_TO_WORDS_8(E7, 80, 9C, E5, 19, 05, 21, 64) }
+ };
+ 
+ uECC_Curve uECC_secp192r1(void) { return &curve_secp192r1; }
+@@ -435,15 +419,7 @@ static const struct uECC_Curve_t curve_secp224r1 = {
+     { BYTES_TO_WORDS_8(B4, FF, 55, 23, 43, 39, 0B, 27),
+         BYTES_TO_WORDS_8(BA, D8, BF, D7, B7, B0, 44, 50),
+         BYTES_TO_WORDS_8(56, 32, 41, F5, AB, B3, 04, 0C),
+-        BYTES_TO_WORDS_4(85, 0A, 05, B4) },
+-    &double_jacobian_default,
+-#if uECC_SUPPORT_COMPRESSED_POINT
+-    &mod_sqrt_secp224r1,
+-#endif
+-    &x_side_default,
+-#if (uECC_OPTIMIZATION_LEVEL > 0)
+-    &vli_mmod_fast_secp224r1
+-#endif
++        BYTES_TO_WORDS_4(85, 0A, 05, B4) }
+ };
+ 
+ uECC_Curve uECC_secp224r1(void) { return &curve_secp224r1; }
+@@ -757,15 +733,7 @@ static const struct uECC_Curve_t curve_secp256r1 = {
+     { BYTES_TO_WORDS_8(4B, 60, D2, 27, 3E, 3C, CE, 3B),
+         BYTES_TO_WORDS_8(F6, B0, 53, CC, B0, 06, 1D, 65),
+         BYTES_TO_WORDS_8(BC, 86, 98, 76, 55, BD, EB, B3),
+-        BYTES_TO_WORDS_8(E7, 93, 3A, AA, D8, 35, C6, 5A) },
+-    &double_jacobian_default,
+-#if uECC_SUPPORT_COMPRESSED_POINT
+-    &mod_sqrt_default,
+-#endif
+-    &x_side_default,
+-#if (uECC_OPTIMIZATION_LEVEL > 0)
+-    &vli_mmod_fast_secp256r1
+-#endif
++        BYTES_TO_WORDS_8(E7, 93, 3A, AA, D8, 35, C6, 5A) }
+ };
+ 
+ uECC_Curve uECC_secp256r1(void) { return &curve_secp256r1; }
+@@ -1092,15 +1060,7 @@ static const struct uECC_Curve_t curve_secp256k1 = {
+     { BYTES_TO_WORDS_8(07, 00, 00, 00, 00, 00, 00, 00),
+         BYTES_TO_WORDS_8(00, 00, 00, 00, 00, 00, 00, 00),
+         BYTES_TO_WORDS_8(00, 00, 00, 00, 00, 00, 00, 00),
+-        BYTES_TO_WORDS_8(00, 00, 00, 00, 00, 00, 00, 00) },
+-    &double_jacobian_secp256k1,
+-#if uECC_SUPPORT_COMPRESSED_POINT
+-    &mod_sqrt_default,
+-#endif
+-    &x_side_secp256k1,
+-#if (uECC_OPTIMIZATION_LEVEL > 0)
+-    &vli_mmod_fast_secp256k1
+-#endif
++        BYTES_TO_WORDS_8(00, 00, 00, 00, 00, 00, 00, 00) }
+ };
+ 
+ uECC_Curve uECC_secp256k1(void) { return &curve_secp256k1; }
+diff --git a/uECC.c b/uECC.c
+index 1be5ffd..d2257fa 100644
+--- a/uECC.c
++++ b/uECC.c
+@@ -149,18 +149,17 @@ struct uECC_Curve_t {
+     uECC_word_t n[uECC_MAX_WORDS];
+     uECC_word_t G[uECC_MAX_WORDS * 2];
+     uECC_word_t b[uECC_MAX_WORDS];
+-    void (*double_jacobian)(uECC_word_t * X1,
+-                            uECC_word_t * Y1,
+-                            uECC_word_t * Z1,
+-                            uECC_Curve curve);
++};
++
++static void uECC_curve_mmod_fast(uECC_word_t *result, uECC_word_t *product, uECC_Curve curve);
++static void uECC_curve_double_jacobian(uECC_word_t *X1,
++                                       uECC_word_t *Y1,
++                                       uECC_word_t *Z1,
++                                       uECC_Curve curve);
++static void uECC_curve_x_side(uECC_word_t *result, const uECC_word_t *x, uECC_Curve curve);
+ #if uECC_SUPPORT_COMPRESSED_POINT
+-    void (*mod_sqrt)(uECC_word_t *a, uECC_Curve curve);
+-#endif
+-    void (*x_side)(uECC_word_t *result, const uECC_word_t *x, uECC_Curve curve);
+-#if (uECC_OPTIMIZATION_LEVEL > 0)
+-    void (*mmod_fast)(uECC_word_t *result, uECC_word_t *product);
++static void uECC_curve_mod_sqrt(uECC_word_t *a, uECC_Curve curve);
+ #endif
+-};
+ 
+ #if uECC_VLI_NATIVE_LITTLE_ENDIAN
+ static void bcopy(uint8_t *dst,
+@@ -625,11 +624,7 @@ uECC_VLI_API void uECC_vli_modMult_fast(uECC_word_t *result,
+                                         uECC_Curve curve) {
+     uECC_word_t product[2 * uECC_MAX_WORDS];
+     uECC_vli_mult(product, left, right, curve->num_words);
+-#if (uECC_OPTIMIZATION_LEVEL > 0)
+-    curve->mmod_fast(result, product);
+-#else
+-    uECC_vli_mmod(result, product, curve->p, curve->num_words);
+-#endif
++    uECC_curve_mmod_fast(result, product, curve);
+ }
+ 
+ #if uECC_SQUARE_FUNC
+@@ -651,11 +646,7 @@ uECC_VLI_API void uECC_vli_modSquare_fast(uECC_word_t *result,
+                                           uECC_Curve curve) {
+     uECC_word_t product[2 * uECC_MAX_WORDS];
+     uECC_vli_square(product, left, curve->num_words);
+-#if (uECC_OPTIMIZATION_LEVEL > 0)
+-    curve->mmod_fast(result, product);
+-#else
+-    uECC_vli_mmod(result, product, curve->p, curve->num_words);
+-#endif
++    uECC_curve_mmod_fast(result, product, curve);
+ }
+ 
+ #else /* uECC_SQUARE_FUNC */
+@@ -742,6 +733,86 @@ uECC_VLI_API void uECC_vli_modInv(uECC_word_t *result,
+ 
+ #include "curve-specific.inc"
+ 
++static void uECC_curve_double_jacobian(uECC_word_t *X1,
++                                       uECC_word_t *Y1,
++                                       uECC_word_t *Z1,
++                                       uECC_Curve curve) {
++#if uECC_SUPPORTS_secp256k1
++    if (curve == uECC_secp256k1()) {
++        double_jacobian_secp256k1(X1, Y1, Z1, curve);
++        return;
++    }
++#endif
++#if (uECC_SUPPORTS_secp160r1 || uECC_SUPPORTS_secp192r1 || \
++    uECC_SUPPORTS_secp224r1 || uECC_SUPPORTS_secp256r1)
++    double_jacobian_default(X1, Y1, Z1, curve);
++#endif
++}
++
++static void uECC_curve_x_side(uECC_word_t *result, const uECC_word_t *x, uECC_Curve curve) {
++#if uECC_SUPPORTS_secp256k1
++    if (curve == uECC_secp256k1()) {
++        x_side_secp256k1(result, x, curve);
++        return;
++    }
++#endif
++#if (uECC_SUPPORTS_secp160r1 || uECC_SUPPORTS_secp192r1 || \
++    uECC_SUPPORTS_secp224r1 || uECC_SUPPORTS_secp256r1)
++    x_side_default(result, x, curve);
++#endif
++}
++
++#if uECC_SUPPORT_COMPRESSED_POINT
++static void uECC_curve_mod_sqrt(uECC_word_t *a, uECC_Curve curve) {
++#if uECC_SUPPORTS_secp224r1
++    if (curve == uECC_secp224r1()) {
++        mod_sqrt_secp224r1(a, curve);
++        return;
++    }
++#endif
++#if (uECC_SUPPORTS_secp160r1 || uECC_SUPPORTS_secp192r1 || \
++    uECC_SUPPORTS_secp256r1 || uECC_SUPPORTS_secp256k1)
++    mod_sqrt_default(a, curve);
++#endif
++}
++#endif
++
++static void uECC_curve_mmod_fast(uECC_word_t *result, uECC_word_t *product, uECC_Curve curve) {
++#if (uECC_OPTIMIZATION_LEVEL > 0)
++#if uECC_SUPPORTS_secp160r1
++    if (curve == uECC_secp160r1()) {
++        vli_mmod_fast_secp160r1(result, product);
++        return;
++    }
++#endif
++#if uECC_SUPPORTS_secp192r1
++    if (curve == uECC_secp192r1()) {
++        vli_mmod_fast_secp192r1(result, product);
++        return;
++    }
++#endif
++#if uECC_SUPPORTS_secp224r1
++    if (curve == uECC_secp224r1()) {
++        vli_mmod_fast_secp224r1(result, product);
++        return;
++    }
++#endif
++#if uECC_SUPPORTS_secp256r1
++    if (curve == uECC_secp256r1()) {
++        vli_mmod_fast_secp256r1(result, product);
++        return;
++    }
++#endif
++#if uECC_SUPPORTS_secp256k1
++    if (curve == uECC_secp256k1()) {
++        vli_mmod_fast_secp256k1(result, product);
++        return;
++    }
++#endif
++#endif
++    uECC_vli_mmod(result, product, curve->p, curve->num_words);
++}
++
+ /* Returns 1 if 'point' is the point at infinity, 0 otherwise. */
+ #define EccPoint_isZero(point, curve) uECC_vli_isZero((point), (curve)->num_words * 2)
+ 
+@@ -782,7 +853,7 @@ static void XYcZ_initial_double(uECC_word_t * X1,
+     uECC_vli_set(Y2, Y1, num_words);
+ 
+     apply_z(X1, Y1, z, curve);
+-    curve->double_jacobian(X1, Y1, z, curve);
++    uECC_curve_double_jacobian(X1, Y1, z, curve);
+     apply_z(X2, Y2, z, curve);
+ }
+ 
+@@ -1118,8 +1189,8 @@ void uECC_decompress(const uint8_t *compressed, uint8_t *public_key, uECC_Curve
+ #else
+     uECC_vli_bytesToNative(point, compressed + 1, curve->num_bytes);
+ #endif
+-    curve->x_side(y, point, curve);
+-    curve->mod_sqrt(y, curve);
++    uECC_curve_x_side(y, point, curve);
++    uECC_curve_mod_sqrt(y, curve);
+ 
+     if ((y[0] & 0x01) != (compressed[0] & 0x01)) {
+         uECC_vli_sub(y, curve->p, y, curve->num_words);
+@@ -1149,7 +1220,7 @@ uECC_VLI_API int uECC_valid_point(const uECC_word_t *point, uECC_Curve curve) {
+     }
+ 
+     uECC_vli_modSquare_fast(tmp1, point + num_words, curve);
+-    curve->x_side(tmp2, point, curve); /* tmp2 = x^3 + ax + b */
++    uECC_curve_x_side(tmp2, point, curve); /* tmp2 = x^3 + ax + b */
+ 
+     /* Make sure that y^2 == x^3 + ax + b */
+     return (int)(uECC_vli_equal(tmp1, tmp2, num_words));
+@@ -1576,7 +1647,7 @@ int uECC_verify(const uint8_t *public_key,
+ 
+     for (i = num_bits - 2; i >= 0; --i) {
+         uECC_word_t index;
+-        curve->double_jacobian(rx, ry, z, curve);
++        uECC_curve_double_jacobian(rx, ry, z, curve);
+ 
+         index = (!!uECC_vli_testBit(u1, i)) | ((!!uECC_vli_testBit(u2, i)) << 1);
+         point = points[index];
+@@ -1646,16 +1717,12 @@ const uECC_word_t *uECC_curve_b(uECC_Curve curve) {
+ 
+ #if uECC_SUPPORT_COMPRESSED_POINT
+ void uECC_vli_mod_sqrt(uECC_word_t *a, uECC_Curve curve) {
+-    curve->mod_sqrt(a, curve);
++    uECC_curve_mod_sqrt(a, curve);
+ }
+ #endif
+ 
+ void uECC_vli_mmod_fast(uECC_word_t *result, uECC_word_t *product, uECC_Curve curve) {
+-#if (uECC_OPTIMIZATION_LEVEL > 0)
+-    curve->mmod_fast(result, product);
+-#else
+-    uECC_vli_mmod(result, product, curve->p, curve->num_words);
+-#endif
++    uECC_curve_mmod_fast(result, product, curve);
+ }
+ 
+ void uECC_point_mult(uECC_word_t *result,
+-- 
+2.48.1.windows.1
+

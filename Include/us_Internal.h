@@ -1,82 +1,88 @@
-/*
- * @file us_Internal.h
- *
- * @brief Microservice Internal Definitions
- *
- ******************************************************************************/
-
 #ifndef __US_INTERNAL_H
 #define __US_INTERNAL_H
 
-/********************************* INCLUDES ***********************************/
-
 #include "uService.h"
 
-/***************************** MACRO DEFINITIONS ******************************/
+#include "us-uECC.h"
 
-/***************************** TYPE DEFINITIONS *******************************/
+#include "micro-ecc/uECC.h"
 
+/*
+ * Operations supported by this Microservice.
+ */
 typedef enum
 {
-    /*
-     * List of Operations
-     *  - AI Generated ("us_operations.inc" below)
-     *  - or, Manually Add below
-     */
-#ifdef US_AI_GENERATED    
-    #include "us_operations.inc"
-#else /* US_AI_GENERATED */
-    usOp_Sum
-#endif /* US_AI_GENERATED */
+    usOp_InitCtx,
+    usOp_DeInitCtx,
+    usOp_make_key,
+    usOp_shared_secret,
+    usOp_sign,
+    usOp_verify
 } usOperations;
 
+/*
+ * Request Package
+ */
 typedef struct
 {
     uServicePackageHeader header;
 
     union
     {
-        /*
-        * List of Inputs of Each Operation defined in usOperations
-        *  - AI Generated ("us_operation_inputs.inc" below)
-        *  - or, Manually Add below
-        */
-#ifdef US_AI_GENERATED
-        #include "us_operation_inputs.inc"
-#else /* US_AI_GENERATED */
-    struct
-    {
-        int32_t a;
-        int32_t b;
-    } sum;
-#endif /* US_AI_GENERATED */
+        struct
+        {
+            uint8_t publicKey[US_UECC_PUBLIC_KEY_SIZE];
+            uint8_t privateKey[US_UECC_PRIVATE_KEY_SIZE];
+        } shared_secret;
+
+        struct
+        {
+            uint8_t privateKey[US_UECC_PRIVATE_KEY_SIZE];
+            uint8_t messageHash[US_UECC_HASH_SIZE];
+        } sign;
+
+        struct
+        {
+            uint8_t publicKey[US_UECC_PUBLIC_KEY_SIZE];
+            uint8_t messageHash[US_UECC_HASH_SIZE];
+            uint8_t signature[US_UECC_SIGNATURE_SIZE];
+        } verify;
     } payload;
 } usRequestPackage;
 
+/*
+ * Response Package
+ */
 typedef struct
 {
     uServicePackageHeader header;
 
     union
     {
-        /*
-        * List of Outputs of Each Operation defined in usOperations
-        *  - AI Generated ("us_operation_outputs.inc" below)
-        *  - or, Manually Add below
-        */
-#ifdef US_AI_GENERATED
-        #include "us_operation_outputs.inc"
-#else /* US_AI_GENERATED */
-    struct
-    {
-        int32_t result;
-    } sum;
-#endif /* US_AI_GENERATED */
+        struct
+        {
+            int result;
+            uint8_t publicKey[US_UECC_PUBLIC_KEY_SIZE];
+            uint8_t privateKey[US_UECC_PRIVATE_KEY_SIZE];
+        } make_key;
+
+        struct
+        {
+            int result;
+            uint8_t secret[US_UECC_SHARED_SECRET_SIZE];
+        } shared_secret;
+
+        struct
+        {
+            int result;
+            uint8_t signature[US_UECC_SIGNATURE_SIZE];
+        } sign;
+
+        struct
+        {
+            int result;
+        } verify;
     } payload;
 } usResponsePackage;
-
-/**************************** FUNCTION PROTOTYPES *****************************/
-
-/******************************** VARIABLES ***********************************/
 
 #endif /* __US_INTERNAL_H */
